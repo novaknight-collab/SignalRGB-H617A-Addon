@@ -48,6 +48,7 @@ public partial class MainWindow : Window
     private TcpListener? rgbBridgeListener;
     private CancellationTokenSource? rgbBridgeCancellation;
     private DateTime lastBridgeColorSent = DateTime.MinValue;
+    private byte[][]? lastSignalRgbSegments;
     private UdpClient? signalRgbUdp;
     private CancellationTokenSource? signalRgbUdpCancellation;
     private bool signalRgbFirstPacketLogged;
@@ -375,19 +376,15 @@ public partial class MainWindow : Window
                 var datagram = await socket.ReceiveAsync(token);
                 using var document = JsonDocument.Parse(Encoding.UTF8.GetString(datagram.Buffer));
                 var root = document.RootElement;
-                if (!root.TryGetProperty("type", out var type) || type.GetString() != "rgb") continue;
+                if (!root.TryGetProperty("type", out var type)) continue;
 
-                // Ignore packets while the strip is not connected; the next scene update
-                // will provide fresh RGB data after automatic BLE connection succeeds.
-                if (writeCharacteristic == null) continue;
+                // Ignore packets while BLE is disconnected. Reset the segment cache so
+                // the first frame after reconnect is reapplied to the physical strip.
+                if (writeCharacteristic == null) { lastSignalRgbSegments = null; continue; }
 
                 var now = DateTime.UtcNow;
-                if ((now - lastBridgeColorSent).TotalMilliseconds < 90) continue;
+                if ((now - lastBridgeColorSent).TotalMilliseconds < 75) continue;
                 lastBridgeColorSent = now;
-
-                byte r = ClampJsonByte(root, "r");
-                byte g = ClampJsonByte(root, "g");
-                byte b = ClampJsonByte(root, "b");
 
                 if (!signalRgbFirstPacketLogged)
                 {
@@ -395,7 +392,20 @@ public partial class MainWindow : Window
                     Dispatcher.Invoke(() => Log("First SignalRGB UDP color packet received."));
                 }
 
-                _ = SendColor(r, g, b);
+                if (type.GetString() == "rgb-segments" &&
+                    root.TryGetProperty("colors", out var colorsElement) &&
+                    colorsElement.ValueKind == JsonValueKind.Array)
+                {
+                    var colors = ParseSegmentColors(colorsElement);
+                    if (colors != null) await SendSegmentColors(colors);
+                }
+                else if (type.GetString() == "rgb")
+                {
+                    byte r = ClampJsonByte(root, "r");
+                    byte g = ClampJsonByte(root, "g");
+                    byte b = ClampJsonByte(root, "b");
+                    await SendColor(r, g, b);
+                }
             }
             catch (OperationCanceledException) { break; }
             catch (ObjectDisposedException) { break; }
@@ -404,6 +414,49 @@ public partial class MainWindow : Window
                 if (!token.IsCancellationRequested)
                     Dispatcher.Invoke(() => Log("SignalRGB UDP receive error: " + ex.Message));
             }
+        }
+    }
+
+    private static byte[][]? ParseSegmentColors(JsonElement array)
+    {
+        if (array.GetArrayLength() != 15) return null;
+        var colors = new byte[15][];
+        int index = 0;
+        foreach (var item in array.EnumerateArray())
+        {
+            if (item.ValueKind != JsonValueKind.Array || item.GetArrayLength() != 3) return null;
+            colors[index++] = item.EnumerateArray().Select(v => (byte)Math.Clamp(v.GetInt32(), 0, 255)).ToArray();
+        }
+        return colors;
+    }
+
+    // H617A RGBIC segment-color command: the 15-bit mask selects segments.
+    // Group changed segments sharing an RGB value into a single BLE write.
+    private async Task SendSegmentColors(byte[][] colors)
+    {
+        if (colors.Length != 15 || colors.Any(c => c.Length != 3)) return;
+        var changed = new List<int>();
+        if (lastSignalRgbSegments == null)
+            changed.AddRange(Enumerable.Range(0, 15));
+        else
+            for (int i = 0; i < 15; i++)
+                if (!colors[i].SequenceEqual(lastSignalRgbSegments[i])) changed.Add(i);
+
+        if (changed.Count == 0) return;
+        lastSignalRgbSegments = colors.Select(c => c.ToArray()).ToArray();
+
+        var groups = changed.GroupBy(i => $"{colors[i][0]},{colors[i][1]},{colors[i][2]}");
+        foreach (var group in groups)
+        {
+            var indices = group.ToArray();
+            byte r = colors[indices[0]][0], g = colors[indices[0]][1], b = colors[indices[0]][2];
+            ushort mask = 0;
+            foreach (int segment in indices) mask |= (ushort)(1 << segment);
+            byte[] payload = { 0x15, 0x01, r, g, b, 0, 0, 0, 0, 0,
+                (byte)(mask & 0xFF), (byte)((mask >> 8) & 0x7F) };
+            await SendPacket(0x05, payload,
+                $"SignalRGB segments [{string.Join(",", indices.Select(i => i + 1))}] #{r:X2}{g:X2}{b:X2}",
+                25);
         }
     }
 
@@ -813,7 +866,7 @@ public partial class MainWindow : Window
         await SendPacket(0x05, payload, $"Color #{r:X2}{g:X2}{b:X2}");
     }
 
-    private async Task SendPacket(byte command, byte[] payload, string label)
+    private async Task SendPacket(byte command, byte[] payload, string label, int postWriteDelayMs = 120)
     {
         await writeGate.WaitAsync();
         try
@@ -834,7 +887,7 @@ public partial class MainWindow : Window
                         lastCommandLabel = label;
                         lastCommandTime = DateTime.Now;
                         Log(label + " sent.");
-                        await Task.Delay(120); // gentle pacing between controller writes
+                        await Task.Delay(postWriteDelayMs); // paced BLE writes; shorter for segment frames
                         return;
                     }
                     Log($"BLE write returned {result.Status} (attempt {attempt}/2).");
