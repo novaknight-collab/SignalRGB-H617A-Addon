@@ -6,7 +6,7 @@
 #define AppExeName "H617AController.exe"
 
 [Setup]
-AppId={{A74D2F4A-1F0A-4B2D-9A7B-617A20261127}
+AppId={{A74D2F4A-1F0A-4B2D-9A7B-617A20261127}}
 AppName={#AppName}
 AppVersion={#AppVersion}
 AppPublisher={#AppPublisher}
