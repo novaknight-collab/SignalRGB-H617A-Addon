@@ -81,7 +81,7 @@
             <Button Content="Power On" Click="PowerOn_Click"/>
             <Button Content="Power Off" Click="PowerOff_Click"/>
           </WrapPanel>
-          <TextBlock Margin="0,16,0,0" Foreground="#AAB2BF" TextWrapping="Wrap">BLE stability: serialized writes, pacing, brightness debounce and automatic reconnect. SignalRGB/WLED bridge remains a separate next milestone.</TextBlock>
+          <TextBlock Margin="0,16,0,0" Foreground="#AAB2BF" TextWrapping="Wrap">BLE stability: serialized writes, pacing, brightness debounce and automatic reconnect. SignalRGB data is received directly by this controller.</TextBlock>
         </StackPanel>
       </Border>
       <Border Grid.Column="1" Background="#20232A" CornerRadius="10" Padding="16" Margin="8,0,0,0">
