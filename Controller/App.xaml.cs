@@ -35,7 +35,8 @@ public partial class App : Application
 
     protected override void OnStartup(StartupEventArgs e)
     {
-        WriteLog("APP START", $"Startup arguments: {string.Join(" ", e.Args)}");
+        bool backgroundStartup = e.Args.Any(a => a.Equals("--background", StringComparison.OrdinalIgnoreCase));
+        WriteLog("APP START", $"Startup arguments: {string.Join(" ", e.Args)}; background startup: {backgroundStartup}");
         base.OnStartup(e);
 
         try
@@ -47,6 +48,11 @@ public partial class App : Application
                 WriteLog("MAIN WINDOW CLOSED", "Window Closed event fired. Application shutdown mode: " + ShutdownMode);
             };
             window.Show();
+            if (backgroundStartup)
+            {
+                window.Hide();
+                WriteLog("BACKGROUND START", "Controller started hidden in the system tray.");
+            }
             WriteLog("WINDOW SHOWN", "Main window Show() returned successfully.");
         }
         catch (Exception ex)
