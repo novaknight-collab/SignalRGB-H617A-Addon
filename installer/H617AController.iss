@@ -13,7 +13,7 @@ AppPublisher={#AppPublisher}
 DefaultDirName={autopf}\H617AController
 DefaultGroupName={#AppName}
 DisableProgramGroupPage=yes
-OutputDir=installer-output
+OutputDir=..\installer-output
 OutputBaseFilename=H617AController-Setup
 Compression=lzma2
 SolidCompression=yes
@@ -24,7 +24,7 @@ UninstallDisplayIcon={app}\{#AppExeName}
 SetupLogging=yes
 
 [Files]
-Source: "publish\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
+Source: "..\publish\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
 
 [Icons]
 Name: "{autoprograms}\Govee H617A Controller"; Filename: "{app}\{#AppExeName}"; WorkingDir: "{app}"
