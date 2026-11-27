@@ -1,8 +1,10 @@
 # H617A UDP-to-TCP loopback relay
 # Receives SignalRGB JSON datagrams on 127.0.0.1:18766 and forwards each
-# as newline-delimited JSON to H617AController at 127.0.0.1:18765.
+# as newline-delimited JSON to the TCP bridge built into H617AController.exe
+# at 127.0.0.1:18765.
 #
-# Start H617AController.exe first, then run this script in PowerShell.
+# First launch H617AController.exe and connect it to the Govee H617A.
+# Then run this relay in a separate PowerShell window.
 # Press Ctrl+C to stop.
 
 $ErrorActionPreference = "Stop"
@@ -40,8 +42,8 @@ try {
     $udp = [System.Net.Sockets.UdpClient]::new($localEndpoint)
 
     Write-Host "H617A relay listening on 127.0.0.1:18766"
-    Write-Host ("Forwarding to TCP " + $TcpTargetAddress + ":" + $TcpTargetPort)
-    Write-Host "Start H617AController.exe if it is not already running. Press Ctrl+C to stop."
+    Write-Host ("Forwarding to H617AController TCP bridge at " + $TcpTargetAddress + ":" + $TcpTargetPort)
+    Write-Host "Make sure H617AController.exe is running and connected to the strip. Press Ctrl+C to stop."
 
     $remoteEndpoint = [System.Net.IPEndPoint]::new([System.Net.IPAddress]::Any, 0)
 
