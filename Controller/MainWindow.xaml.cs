@@ -23,6 +23,8 @@ public partial class MainWindow : Window
 {
     private const string ServiceUuid = "00010203-0405-0607-0809-0a0b0c0d1910";
     private const string WriteUuid = "00010203-0405-0607-0809-0a0b0c0d2b11";
+    private const ulong H617ABluetoothAddress = 0xEF4CC2464A61UL;
+    private const int SignalRgbUdpPort = 18766;
     private BluetoothLEAdvertisementWatcher? watcher;
     private readonly ObservableCollection<DeviceItem> devices = new();
     private BluetoothLEDevice? bleDevice;
@@ -44,6 +46,11 @@ public partial class MainWindow : Window
     private TcpListener? rgbBridgeListener;
     private CancellationTokenSource? rgbBridgeCancellation;
     private DateTime lastBridgeColorSent = DateTime.MinValue;
+    private UdpClient? signalRgbUdp;
+    private CancellationTokenSource? signalRgbUdpCancellation;
+    private bool signalRgbFirstPacketLogged;
+    private int autoConnectInProgress;
+    private DateTime lastAutoConnectAttempt = DateTime.MinValue;
 
     // Govee LAN emulation for SignalRGB's built-in Govee network addon.
     private UdpClient? goveeDiscoveryUdp;
@@ -59,7 +66,11 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         App.WriteLog("MAINWINDOW CONSTRUCTOR", "InitializeComponent completed.");
-        Loaded += (_, _) => App.WriteLog("WINDOW LOADED", "MainWindow Loaded event fired.");
+        Loaded += (_, _) =>
+        {
+            App.WriteLog("WINDOW LOADED", "MainWindow Loaded event fired.");
+            StartAutoConnectDiscovery();
+        };
         Closing += (_, e) => App.WriteLog("WINDOW CLOSING", $"Closing event fired. Cancel={e.Cancel}");
         DeviceCombo.ItemsSource = devices;
         SceneCombo.ItemsSource = new[] { "Sunrise", "Sunset", "Rainbow" };
@@ -69,9 +80,10 @@ public partial class MainWindow : Window
         suppressBrightness = false;
         Log("Ready. Click Scan and select your Govee strip.");
         Log("Diagnostic log: " + App.GetLogPath());
-        StartRgbBridge();
+        StartRgbBridge(); // Retained as a backwards-compatible local bridge.
+        StartSignalRgbUdpListener();
         // TEMP: UDP Govee LAN emulation disabled for SignalRGB discovery isolation test.
-        Closing += (_, _) => { StopRgbBridge(); StopGoveeLanEmulation(); };
+        Closing += (_, _) => { StopRgbBridge(); StopSignalRgbUdpListener(); StopGoveeLanEmulation(); watcher?.Stop(); };
     }
 
     // Emulates the Govee LAN API so SignalRGB's built-in Govee addon can discover
@@ -244,6 +256,77 @@ public partial class MainWindow : Window
         Log("SignalRGB bridge stopped.");
     }
 
+
+    // SignalRGB sends newline-free JSON datagrams directly to this loopback listener.
+    // This replaces the external PowerShell UDP-to-TCP relay.
+    private void StartSignalRgbUdpListener()
+    {
+        try
+        {
+            signalRgbUdpCancellation = new CancellationTokenSource();
+            signalRgbUdp = new UdpClient(new IPEndPoint(IPAddress.Loopback, SignalRgbUdpPort));
+            Log($"SignalRGB direct UDP listener ready on 127.0.0.1:{SignalRgbUdpPort}.");
+            _ = ReceiveSignalRgbUdp(signalRgbUdpCancellation.Token);
+        }
+        catch (Exception ex)
+        {
+            Log("SignalRGB direct UDP listener failed to start: " + ex.Message);
+            StopSignalRgbUdpListener();
+        }
+    }
+
+    private void StopSignalRgbUdpListener()
+    {
+        try { signalRgbUdpCancellation?.Cancel(); } catch { }
+        try { signalRgbUdp?.Close(); } catch { }
+        signalRgbUdp = null;
+        signalRgbUdpCancellation = null;
+    }
+
+    private async Task ReceiveSignalRgbUdp(CancellationToken token)
+    {
+        var socket = signalRgbUdp;
+        if (socket == null) return;
+
+        while (!token.IsCancellationRequested)
+        {
+            try
+            {
+                var datagram = await socket.ReceiveAsync(token);
+                using var document = JsonDocument.Parse(Encoding.UTF8.GetString(datagram.Buffer));
+                var root = document.RootElement;
+                if (!root.TryGetProperty("type", out var type) || type.GetString() != "rgb") continue;
+
+                // Ignore packets while the strip is not connected; the next scene update
+                // will provide fresh RGB data after automatic BLE connection succeeds.
+                if (writeCharacteristic == null) continue;
+
+                var now = DateTime.UtcNow;
+                if ((now - lastBridgeColorSent).TotalMilliseconds < 90) continue;
+                lastBridgeColorSent = now;
+
+                byte r = ClampJsonByte(root, "r");
+                byte g = ClampJsonByte(root, "g");
+                byte b = ClampJsonByte(root, "b");
+
+                if (!signalRgbFirstPacketLogged)
+                {
+                    signalRgbFirstPacketLogged = true;
+                    Dispatcher.Invoke(() => Log("First SignalRGB UDP color packet received."));
+                }
+
+                _ = SendColor(r, g, b);
+            }
+            catch (OperationCanceledException) { break; }
+            catch (ObjectDisposedException) { break; }
+            catch (Exception ex)
+            {
+                if (!token.IsCancellationRequested)
+                    Dispatcher.Invoke(() => Log("SignalRGB UDP receive error: " + ex.Message));
+            }
+        }
+    }
+
     private async Task AcceptRgbBridgeClients(CancellationToken token)
     {
         var listener = rgbBridgeListener;
@@ -298,8 +381,84 @@ public partial class MainWindow : Window
         return (byte)Math.Clamp(n, 0, 255);
     }
 
+
+    // Keep scanning in the background until the known H617A advertises itself,
+    // then connect automatically. If connection fails, resume discovery and retry.
+    private void StartAutoConnectDiscovery()
+    {
+        if (writeCharacteristic != null || userRequestedDisconnect) return;
+
+        try
+        {
+            watcher?.Stop();
+            watcher = new BluetoothLEAdvertisementWatcher
+            {
+                ScanningMode = BluetoothLEScanningMode.Active
+            };
+            watcher.Received += AutoConnectWatcher_Received;
+            watcher.Start();
+            SetStatus("Searching for Govee H617A...");
+            Log("Automatic BLE discovery active. Waiting for Govee_H617A_4A61.");
+        }
+        catch (Exception ex)
+        {
+            Log("Automatic BLE discovery could not start: " + ex.Message);
+        }
+    }
+
+    private void AutoConnectWatcher_Received(BluetoothLEAdvertisementWatcher sender, BluetoothLEAdvertisementReceivedEventArgs e)
+    {
+        if (e.BluetoothAddress != H617ABluetoothAddress) return;
+
+        var name = string.IsNullOrWhiteSpace(e.Advertisement.LocalName)
+            ? "Govee_H617A_4A61"
+            : e.Advertisement.LocalName;
+
+        Dispatcher.BeginInvoke(new Action(() =>
+        {
+            if (writeCharacteristic != null || userRequestedDisconnect || scanActive) return;
+            if ((DateTime.Now - lastAutoConnectAttempt).TotalSeconds < 5) return;
+
+            lastAutoConnectAttempt = DateTime.Now;
+            var item = devices.FirstOrDefault(d => d.Address == e.BluetoothAddress);
+            if (item == null)
+            {
+                item = new DeviceItem(e.BluetoothAddress, name, e.RawSignalStrengthInDBm);
+                devices.Add(item);
+            }
+
+            selectedAddress = e.BluetoothAddress;
+            userRequestedDisconnect = false;
+            watcher?.Stop();
+            Log($"Known H617A detected ({e.RawSignalStrengthInDBm} dBm). Connecting automatically...");
+            _ = AutoConnectToDevice(item);
+        }));
+    }
+
+    private async Task AutoConnectToDevice(DeviceItem item)
+    {
+        if (Interlocked.Exchange(ref autoConnectInProgress, 1) != 0) return;
+
+        try
+        {
+            var connected = await ConnectToAddress(item.Address, item.Name, item.Rssi, false);
+            if (!connected && !userRequestedDisconnect)
+            {
+                SetStatus("H617A not ready — retrying discovery...");
+                Log("Automatic connection failed. Discovery will retry in 5 seconds.");
+                await Task.Delay(5000);
+                StartAutoConnectDiscovery();
+            }
+        }
+        finally
+        {
+            Interlocked.Exchange(ref autoConnectInProgress, 0);
+        }
+    }
+
     private void Scan_Click(object sender, RoutedEventArgs e)
     {
+        userRequestedDisconnect = false;
         devices.Clear();
         watcher?.Stop();
         watcher = new BluetoothLEAdvertisementWatcher { ScanningMode = BluetoothLEScanningMode.Active };
@@ -316,6 +475,7 @@ public partial class MainWindow : Window
                 scanActive = false;
                 ScanButton.IsEnabled = true;
                 Log($"Scan finished. {devices.Count} device(s) found.");
+                if (writeCharacteristic == null) StartAutoConnectDiscovery();
             }
         }));
     }
@@ -344,6 +504,7 @@ public partial class MainWindow : Window
         }
         selectedAddress = item.Address;
         userRequestedDisconnect = false;
+        watcher?.Stop();
         ConnectButton.IsEnabled = false;
         await ConnectToAddress(item.Address, item.Name, item.Rssi, false);
     }
@@ -437,8 +598,9 @@ public partial class MainWindow : Window
                 if (await ConnectToAddress(address, name, rssi, true)) return;
                 await Task.Delay(1500 * attempt);
             }
-            SetStatus("Disconnected — click Connect to retry");
-            Log("Automatic recovery exhausted. Manual Connect is available.");
+            SetStatus("Disconnected — searching for H617A...");
+            Log("Automatic recovery exhausted. Returning to BLE discovery and retrying automatically.");
+            if (!userRequestedDisconnect) StartAutoConnectDiscovery();
         }
         finally { Interlocked.Exchange(ref recoveryInProgress, 0); }
     }
@@ -448,6 +610,7 @@ public partial class MainWindow : Window
         if (connectionStarted != DateTime.MinValue)
             Log($"Manual disconnect requested. Session duration {(DateTime.Now - connectionStarted).ToString(@"mm\:ss")}.");
         userRequestedDisconnect = true;
+        watcher?.Stop();
         selectedAddress = null;
         brightnessDebounce?.Cancel();
         CleanupConnectionObjects();
