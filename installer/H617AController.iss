@@ -25,6 +25,8 @@ SetupLogging=yes
 
 [Files]
 Source: "..\publish\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
+Source: "..\H617A.js"; DestDir: "{userdocs}\WhirlwindFX\Plugins"; Flags: ignoreversion
+Source: "..\H617A.qml"; DestDir: "{userdocs}\WhirlwindFX\Plugins"; Flags: ignoreversion
 
 [Icons]
 Name: "{autoprograms}\Govee H617A Controller"; Filename: "{app}\{#AppExeName}"; WorkingDir: "{app}"
