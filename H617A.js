@@ -5,7 +5,7 @@
 /* global device:readonly, service:readonly, udp:readonly */
 
 export function Name() { return "Govee H617A"; }
-export function Version() { return "0.2.0"; }
+export function Version() { return "0.3.0"; }
 export function VendorId() { return 0x0000; }
 export function ProductId() { return 0x0000; }
 export function Type() { return "network"; }
