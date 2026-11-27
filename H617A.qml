@@ -18,7 +18,7 @@ Item {
             width: parent.width
             wrapMode: Text.WordWrap
             color: theme.secondarytextcolor
-            text: "SignalRGB sends color data to a local UDP relay. The relay forwards it to H617AController, which controls the strip over Bluetooth LE."
+            text: "SignalRGB sends color data to a local UDP relay. The relay forwards it to the TCP bridge built into H617AController.exe, which controls the strip over Bluetooth LE."
         }
 
         Label {
@@ -37,7 +37,7 @@ Item {
             width: parent.width
             wrapMode: Text.WordWrap
             color: theme.secondarytextcolor
-            text: "Start H617AController.exe and Start-H617A-Relay.ps1 before using this device in SignalRGB."
+            text: "Start H617AController.exe and connect to the strip first. Then start Start-H617A-Relay.ps1 before using this device in SignalRGB."
         }
     }
 }
