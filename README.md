@@ -1,75 +1,71 @@
-# SignalRGB H617A Addon
+# Govee H617A SignalRGB Addon
 
-SignalRGB network addon for the Govee H617A LED strip, using the existing local **H617AController** TCP-to-BLE application.
+This repository contains the Windows BLE controller, its SignalRGB addon, and the local relay between them.
 
-## Architecture
-
-SignalRGB's TCP socket module has not been available in some plugin runtimes, including reports against the SignalRGB 2.5.x line. This addon therefore uses SignalRGB's supported UDP feature and a small loopback relay:
+## How the pieces connect
 
 ```
-SignalRGB addon
-   |  JSON RGB datagram
-   v
-UDP 127.0.0.1:18766
-   |
-   v
+SignalRGB addon (H617A.js)
+       |
+       | UDP JSON: 127.0.0.1:18766
+       v
 Start-H617A-Relay.ps1
-   |  newline-delimited JSON over TCP
-   v
-TCP 127.0.0.1:18765
-   |
-   v
+       |
+       | TCP JSON lines: 127.0.0.1:18765
+       v
 H617AController.exe
-   |  Bluetooth LE
-   v
+       |
+       | Bluetooth LE / GATT
+       v
 Govee H617A LED strip
 ```
 
-Bluetooth LE handling remains inside `H617AController.exe`. This addon and relay do not contain Bluetooth credentials or replace the controller.
+SignalRGB's TCP module did not load in the tested plugin runtime, so the addon uses SignalRGB's UDP feature. The PowerShell relay forwards those local datagrams to the TCP bridge built into the Windows controller application. The relay does **not** handle BLE.
 
-## Bridge packet
+## Download the Windows controller
 
-The relay forwards compact JSON lines in this format:
+The repository includes the controller source under `Controller/`. GitHub Actions builds it on each push to `main`.
 
-```json
-{"type":"rgb","r":255,"g":0,"b":0}
-```
+1. Open the repository's **Actions** tab.
+2. Select **Build Windows Controller** and open the latest successful run.
+3. Download the `H617AController-Windows-x64` artifact.
+4. Extract the ZIP as a complete folder. Keep the EXE, DLLs, and JSON files together.
+5. Run `H617AController.exe`.
 
-RGB channel values are integers from 0 through 255. The UDP relay listens only on loopback (127.0.0.1), not on the LAN.
+The app is framework-dependent and requires the **.NET 10 Windows Desktop Runtime x64**.
 
-## Files
+For a tagged version such as `v0.1.0`, the workflow also attaches the ZIP to the GitHub Release.
 
-- `H617A.js` — SignalRGB virtual network device and RGB sender
-- `H617A.qml` — device panel instructions
-- `Start-H617A-Relay.ps1` — local UDP-to-TCP forwarding process
-- `README.md` — setup and protocol notes
+## Run the complete setup
 
-## Windows setup
-
-1. Make sure `H617AController.exe` is working and listening on `127.0.0.1:18765`.
-2. Open PowerShell in the folder containing `Start-H617A-Relay.ps1`.
-3. Run:
+1. Launch `H617AController.exe`.
+2. In the controller window, click **Scan**, select `Govee_H617A`, and click **Connect**.
+3. Open a second PowerShell window in this repository and run:
    ```powershell
    .\Start-H617A-Relay.ps1
    ```
-   Leave that PowerShell window open while using SignalRGB.
-4. Copy `H617A.js` and `H617A.qml` into the SignalRGB custom Plugins folder:
+   Leave it running. It listens on UDP port `18766` and forwards to the controller's TCP listener on port `18765`.
+4. Copy `H617A.js` and `H617A.qml` into:
    `%USERPROFILE%\Documents\WhirlwindFX\Plugins\`
-5. Restart SignalRGB and check its plugin/device logs for `[H617A]` messages.
-6. Select the Govee H617A virtual device and test a solid color before trying animated effects.
+5. Restart SignalRGB and inspect the logs for `[H617A]` messages.
+6. Test a solid color before trying animated effects.
 
-If PowerShell blocks the script, use a process-scoped policy for that PowerShell session rather than changing the machine-wide execution policy:
+If PowerShell blocks the relay script, allow it only for the current PowerShell session:
 ```powershell
 Set-ExecutionPolicy -Scope Process Bypass
 .\Start-H617A-Relay.ps1
 ```
 
-## Current status
+## Repository contents
 
-**Initial integration draft — not yet validated in the user's SignalRGB installation.**
+- `Controller/` — clean Windows WPF/BLE controller source and project file
+- `H617A.js` — SignalRGB network addon
+- `H617A.qml` — SignalRGB addon panel
+- `Start-H617A-Relay.ps1` — loopback UDP-to-TCP relay
+- `.github/workflows/build-controller.yml` — Windows x64 build and artifact workflow
 
-The implementation uses the UDP feature and a deferred virtual-controller registration pattern found in existing SignalRGB network addon examples. The plugin lifecycle and UDP datagram serialization still need an end-to-end test in SignalRGB 2.5.86.0 with the local relay and H617AController running.
+## Development notes
 
-## Safety and scope
+The current SignalRGB addon and relay are an integration draft and still require end-to-end validation in the installed SignalRGB version. The Windows controller source preserves the existing BLE implementation and localhost TCP bridge.
 
-The relay binds only to `127.0.0.1:18766` and forwards to `127.0.0.1:18765`. Do not expose either port to the public internet. The repository intentionally does not include the controller executable, Bluetooth keys, API tokens, or machine-specific secrets.
+The relay binds only to `127.0.0.1:18766`; the controller bridge listens only on `127.0.0.1:18765`. Do not expose either port to the public internet.
