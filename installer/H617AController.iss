@@ -29,7 +29,7 @@ Source: "..\publish\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
 [Icons]
 Name: "{autoprograms}\Govee H617A Controller"; Filename: "{app}\{#AppExeName}"; WorkingDir: "{app}"
 Name: "{autodesktop}\Govee H617A Controller"; Filename: "{app}\{#AppExeName}"; WorkingDir: "{app}"; Tasks: desktopicon
-Name: "{userstartup}\Govee H617A Controller"; Filename: "{app}\{#AppExeName}"; WorkingDir: "{app}"; Tasks: startup
+Name: "{userstartup}\Govee H617A Controller"; Filename: "{app}\{#AppExeName}"; Parameters: "--background"; WorkingDir: "{app}"; Tasks: startup
 
 [Tasks]
 Name: "startup"; Description: "Start the controller automatically when I sign in to Windows"; GroupDescription: "Startup options:"; Flags: checkedonce
