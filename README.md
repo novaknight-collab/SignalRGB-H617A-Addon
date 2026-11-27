@@ -1,73 +1,40 @@
 # Govee H617A SignalRGB Addon
 
-This repository contains the SignalRGB addon and a Windows controller for the Govee H617A Bluetooth LE strip. The current controller receives SignalRGB data directly and automatically connects to the strip.
+This repository contains the SignalRGB addon and a Windows controller for the Govee H617A Bluetooth LE strip.
 
-## How the current version connects
+## Recommended installation
 
-```
-SignalRGB addon (H617A.js)
-       |
-       | UDP JSON: 127.0.0.1:18766
-       v
-H617AController.exe
-       |
-       | Bluetooth LE / GATT
-       v
-Govee H617A LED strip
-```
+Download **H617AController-Setup.exe** from the latest GitHub Actions build artifact or a GitHub Release.
 
-The controller now contains the UDP listener and BLE auto-discovery. **The separate PowerShell relay is no longer required** with the current build. The older `Start-H617A-Relay.ps1` file remains in the repository for compatibility with previous builds only.
+The installer:
+- Installs the controller to Program Files
+- Bundles a self-contained Windows x64 app (no separate .NET runtime installation)
+- Adds a Start Menu shortcut
+- Optionally creates a Desktop shortcut
+- Adds Windows sign-in Startup (enabled by default)
+- Offers to launch the controller after installation
+- Removes its Startup shortcut when uninstalled
 
-## Download the Windows controller
+The controller starts BLE auto-discovery, connects to the known H617A Bluetooth address when available, and listens for SignalRGB UDP color packets on loopback port 18766. It automatically retries BLE discovery if the strip is unavailable.
 
-GitHub Actions builds the Windows x64 controller on each push to `main`.
+## Manual / portable option
 
-1. Open the repository's **Actions** tab.
-2. Select **Build Windows Controller** and open the latest successful run.
-3. Download the `H617AController-Windows-x64` artifact.
-4. Extract the complete ZIP into `C:\Tools\H617AController` (or another folder of your choice). Keep all files together.
-5. Run `H617AController.exe`.
+Download **H617AController-Windows-x64-Portable.zip**, extract it, and run `H617AController.exe`. The included `Install-H617A-Autostart.ps1` can create/remove a per-user Startup shortcut.
 
-The app is framework-dependent and requires the **.NET 10 Windows Desktop Runtime x64**.
+## SignalRGB addon
 
-## Automatic connection and Windows startup
+Keep `H617A.js` and `H617A.qml` in:
 
-On launch, the controller listens for SignalRGB UDP data on `127.0.0.1:18766` and continuously scans for the known H617A Bluetooth address. When the strip advertises, the controller connects automatically. If the strip is powered off or unavailable, discovery keeps retrying.
+`%USERPROFILE%\Documents\WhirlwindFX\Plugins\`
 
-To launch the controller automatically each time you sign in to Windows, run the included installer once from the extracted folder:
+SignalRGB sends UDP JSON packets to `127.0.0.1:18766`. The controller handles BLE directly; the old PowerShell relay is no longer required.
 
-```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File ".\Install-H617A-Autostart.ps1"
-```
+## Logs
 
-This creates a shortcut in your Windows Startup folder for the current user. It does not require administrator access. To remove automatic startup later, run:
+Controller logs:
 
-```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File ".\Install-H617A-Autostart.ps1" -Remove
-```
+`%LOCALAPPDATA%\H617AController\app.log`
 
-The controller window will open at sign-in so its connection status is visible. The BLE connection and SignalRGB listener run inside that one application.
+## Security
 
-## Initial setup / upgrade from the relay version
-
-1. Stop the old relay window with **Ctrl+C**.
-2. Close the old `H617AController.exe`.
-3. Download and extract the latest controller build.
-4. Run the new `H617AController.exe`. It will start BLE discovery automatically.
-5. Keep the existing `H617A.js` and `H617A.qml` plugin files in:
-   `%USERPROFILE%\Documents\WhirlwindFX\Plugins\`
-6. Set up automatic startup using the command above.
-
-The SignalRGB addon remains the same. It continues to send loopback UDP packets to port `18766`; no PowerShell relay window is needed with the updated controller.
-
-## Repository contents
-
-- `Controller/` — Windows WPF/BLE controller, automatic discovery, direct UDP input, and startup installer
-- `H617A.js` — SignalRGB addon
-- `H617A.qml` — SignalRGB addon panel
-- `Start-H617A-Relay.ps1` — legacy relay for older controller builds
-- `.github/workflows/build-controller.yml` — Windows x64 build and artifact workflow
-
-## Network and security notes
-
-The SignalRGB UDP listener binds only to `127.0.0.1:18766`. It is not exposed to the local network or internet. The legacy TCP bridge also binds only to `127.0.0.1:18765`.
+The SignalRGB UDP listener binds only to loopback (`127.0.0.1`), not the LAN or internet.
