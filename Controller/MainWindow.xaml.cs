@@ -12,6 +12,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Threading;
+using Forms = System.Windows.Forms;
 using Windows.Devices.Bluetooth;
 using Windows.Devices.Bluetooth.Advertisement;
 using Windows.Devices.Bluetooth.GenericAttributeProfile;
@@ -51,6 +52,8 @@ public partial class MainWindow : Window
     private bool signalRgbFirstPacketLogged;
     private int autoConnectInProgress;
     private DateTime lastAutoConnectAttempt = DateTime.MinValue;
+    private Forms.NotifyIcon? trayIcon;
+    private bool exitRequested;
 
     // Govee LAN emulation for SignalRGB's built-in Govee network addon.
     private UdpClient? goveeDiscoveryUdp;
@@ -71,7 +74,9 @@ public partial class MainWindow : Window
             App.WriteLog("WINDOW LOADED", "MainWindow Loaded event fired.");
             StartAutoConnectDiscovery();
         };
-        Closing += (_, e) => App.WriteLog("WINDOW CLOSING", $"Closing event fired. Cancel={e.Cancel}");
+        InitializeSystemTray();
+        Closing += Window_Closing;
+        StateChanged += Window_StateChanged;
         DeviceCombo.ItemsSource = devices;
         SceneCombo.ItemsSource = new[] { "Sunrise", "Sunset", "Rainbow" };
         SceneCombo.SelectedIndex = 0;
@@ -83,7 +88,81 @@ public partial class MainWindow : Window
         StartRgbBridge(); // Retained as a backwards-compatible local bridge.
         StartSignalRgbUdpListener();
         // TEMP: UDP Govee LAN emulation disabled for SignalRGB discovery isolation test.
-        Closing += (_, _) => { StopRgbBridge(); StopSignalRgbUdpListener(); StopGoveeLanEmulation(); watcher?.Stop(); };
+        Closed += (_, _) =>
+        {
+            trayIcon?.Dispose();
+            trayIcon = null;
+            StopRgbBridge();
+            StopSignalRgbUdpListener();
+            StopGoveeLanEmulation();
+            watcher?.Stop();
+        };
+    }
+
+    private void InitializeSystemTray()
+    {
+        var menu = new Forms.ContextMenuStrip();
+        menu.Items.Add("Open H617A Controller", null, (_, _) => RestoreWindow());
+        menu.Items.Add(new Forms.ToolStripSeparator());
+        menu.Items.Add("Exit", null, (_, _) => ExitApplication());
+
+        trayIcon = new Forms.NotifyIcon
+        {
+            Icon = System.Drawing.SystemIcons.Application,
+            Text = "Govee H617A Controller",
+            ContextMenuStrip = menu,
+            Visible = true
+        };
+        trayIcon.DoubleClick += (_, _) => RestoreWindow();
+        App.WriteLog("SYSTEM TRAY", "Tray icon initialized.");
+    }
+
+    private void Window_StateChanged(object? sender, EventArgs e)
+    {
+        if (WindowState == WindowState.Minimized)
+            HideToTray();
+    }
+
+    private void Window_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
+    {
+        App.WriteLog("WINDOW CLOSING", $"Close requested. ExitRequested={exitRequested}");
+        if (!exitRequested)
+        {
+            e.Cancel = true;
+            HideToTray();
+            return;
+        }
+    }
+
+    private void HideToTray()
+    {
+        ShowInTaskbar = false;
+        Hide();
+        if (trayIcon != null)
+        {
+            trayIcon.Visible = true;
+            trayIcon.ShowBalloonTip(1200, "Govee H617A Controller",
+                "Controller is still running in the system tray.", Forms.ToolTipIcon.Info);
+        }
+        App.WriteLog("HIDDEN TO TRAY", "Window hidden; controller continues running.");
+    }
+
+    private void RestoreWindow()
+    {
+        ShowInTaskbar = true;
+        Show();
+        WindowState = WindowState.Normal;
+        Activate();
+        App.WriteLog("WINDOW RESTORED", "Controller window restored from tray.");
+    }
+
+    private void ExitApplication()
+    {
+        exitRequested = true;
+        App.WriteLog("EXIT REQUEST", "Exit selected from system tray.");
+        trayIcon?.Dispose();
+        trayIcon = null;
+        Close();
     }
 
     // Emulates the Govee LAN API so SignalRGB's built-in Govee addon can discover
