@@ -5,7 +5,7 @@ using System.Windows;
 
 namespace H617AController;
 
-public partial class App : Application
+public partial class App : System.Windows.Application
 {
     private static readonly string LogPath = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
@@ -16,8 +16,8 @@ public partial class App : Application
         DispatcherUnhandledException += (sender, args) =>
         {
             WriteLog("DISPATCHER UNHANDLED EXCEPTION", args.Exception.ToString());
-            MessageBox.Show(args.Exception.ToString(), "H617A Controller Exception",
-                MessageBoxButton.OK, MessageBoxImage.Error);
+            System.Windows.MessageBox.Show(args.Exception.ToString(), "H617A Controller Exception",
+                System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Error);
             args.Handled = true;
         };
 
@@ -58,7 +58,7 @@ public partial class App : Application
         catch (Exception ex)
         {
             WriteLog("STARTUP FAILURE", ex.ToString());
-            MessageBox.Show(ex.ToString(), "H617A Controller Startup Failure",
+            System.Windows.MessageBox.Show(ex.ToString(), "H617A Controller Startup Failure",
                 MessageBoxButton.OK, MessageBoxImage.Error);
             Shutdown(-1);
         }
