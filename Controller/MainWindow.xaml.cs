@@ -13,6 +13,7 @@ using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Threading;
 using Forms = System.Windows.Forms;
+using WpfButton = System.Windows.Controls.Button;
 using Windows.Devices.Bluetooth;
 using Windows.Devices.Bluetooth.Advertisement;
 using Windows.Devices.Bluetooth.GenericAttributeProfile;
@@ -705,7 +706,7 @@ public partial class MainWindow : Window
 
     private async void Preset_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is Button b && b.Tag is string hex && TryParseHex(hex, out var rgb))
+        if (sender is WpfButton b && b.Tag is string hex && TryParseHex(hex, out var rgb))
         {
             HexBox.Text = hex;
             await SendColor(rgb.r, rgb.g, rgb.b);
