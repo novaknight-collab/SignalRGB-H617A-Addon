@@ -4,7 +4,7 @@ param(
 
 $ErrorActionPreference = "Stop"
 $exePath = Join-Path $PSScriptRoot "H617AController.exe"
-$startupFolder = [Environment]::GetFolderPath([Environment+SpecialFolder]::Startup)
+$startupFolder = [Environment]::GetFolderPath([System.Environment+SpecialFolder]::Startup)
 $shortcutPath = Join-Path $startupFolder "H617AController.lnk"
 
 if ($Remove) {
