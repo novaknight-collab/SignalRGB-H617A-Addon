@@ -29,6 +29,7 @@ Source: "publish\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
 [Icons]
 Name: "{autoprograms}\Govee H617A Controller"; Filename: "{app}\{#AppExeName}"; WorkingDir: "{app}"
 Name: "{autodesktop}\Govee H617A Controller"; Filename: "{app}\{#AppExeName}"; WorkingDir: "{app}"; Tasks: desktopicon
+Name: "{userstartup}\Govee H617A Controller"; Filename: "{app}\{#AppExeName}"; WorkingDir: "{app}"; Tasks: startup
 
 [Tasks]
 Name: "startup"; Description: "Start the controller automatically when I sign in to Windows"; GroupDescription: "Startup options:"; Flags: checkedonce
@@ -36,42 +37,3 @@ Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription:
 
 [Run]
 Filename: "{app}\{#AppExeName}"; Description: "Launch Govee H617A Controller now"; Flags: postinstall nowait skipifsilent
-
-[Registry]
-Root: HKCU; Subkey: "Software\novaknight-collab\H617AController"; ValueType: string; ValueName: "InstallPath"; ValueData: "{app}"; Flags: uninsdeletekey
-
-[Code]
-procedure CreateStartupShortcut();
-var
-  ShortcutPath: string;
-begin
-  ShortcutPath := ExpandConstant('{userstartup}\Govee H617A Controller.lnk');
-  CreateShellLink(ShortcutPath, 'Govee H617A Controller - automatic Bluetooth connection',
-    ExpandConstant('{app}\H617AController.exe'), '', ExpandConstant('{app}'),
-    ExpandConstant('{app}\H617AController.exe'), 0, SW_SHOWNORMAL);
-end;
-
-procedure DeleteStartupShortcut();
-var
-  ShortcutPath: string;
-begin
-  ShortcutPath := ExpandConstant('{userstartup}\Govee H617A Controller.lnk');
-  if FileExists(ShortcutPath) then DeleteFile(ShortcutPath);
-end;
-
-procedure CurStepChanged(CurStep: TSetupStep);
-begin
-  if CurStep = ssPostInstall then
-  begin
-    if WizardIsTaskSelected('startup') then
-      CreateStartupShortcut()
-    else
-      DeleteStartupShortcut();
-  end;
-end;
-
-procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
-begin
-  if CurUninstallStep = usUninstall then
-    DeleteStartupShortcut();
-end;
